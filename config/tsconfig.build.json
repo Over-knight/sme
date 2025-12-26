@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "skipLibCheck": true,
+    "noEmit": false,
+    "types": ["node"],
+    "moduleResolution": "node",
+    "allowImportingTsExtensions": false,
+    "module": "ES2020",
+    "rootDir": "../src",
+    "outDir": "../dist"
+  },
+  "include": ["../src/**/*"],
+  "exclude": ["../src/**/*.test.ts", "../src/**/*.spec.ts"]
+}

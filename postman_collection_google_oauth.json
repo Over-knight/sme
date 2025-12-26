@@ -1,0 +1,148 @@
+{
+  "info": {
+    "name": "NitHub Google OAuth Helper",
+    "_postman_id": "nithub-google-oauth",
+    "description": "Collection to help test Google OAuth with PKCE. Follow the README notes in each request.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1 - Generate PKCE & Auth URL",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "// Generates code_verifier, code_challenge and state, and builds the Google auth URL",
+              "// Uses CryptoJS available in Postman sandbox",
+              "(function() {",
+                "  function base64UrlEncode(input) {",
+                "    return input.split('+').join('-').split('/').join('_').replace(/=+$/, '');",
+                "  }",
+              "  // generate random verifier (hex)",
+              "  var cv = CryptoJS.lib.WordArray.random(32).toString(CryptoJS.enc.Hex);",
+              "  pm.environment.set('code_verifier', cv);",
+              "  var sha256 = CryptoJS.SHA256(CryptoJS.enc.Utf8.parse(cv));",
+              "  var b64 = sha256.toString(CryptoJS.enc.Base64);",
+              "  var challenge = base64UrlEncode(b64);",
+              "  pm.environment.set('code_challenge', challenge);",
+              "  var state = CryptoJS.lib.WordArray.random(8).toString(CryptoJS.enc.Hex);",
+              "  pm.environment.set('oauth_state', state);",
+              "  // build auth url",
+              "  var params = [];",
+              "  params.push('response_type=code');",
+              "  params.push('client_id=' + encodeURIComponent(pm.environment.get('GOOGLE_CLIENT_ID')));",
+              "  params.push('redirect_uri=' + encodeURIComponent(pm.environment.get('GOOGLE_REDIRECT_URI')));",
+              "  params.push('scope=' + encodeURIComponent('openid email profile'));",
+              "  params.push('code_challenge=' + encodeURIComponent(challenge));",
+              "  params.push('code_challenge_method=S256');",
+              "  params.push('state=' + encodeURIComponent(state));",
+              "  var url = 'https://accounts.google.com/o/oauth2/v2/auth?' + params.join('&');",
+              "  pm.environment.set('google_auth_url', url);",
+              "  console.log('Auth URL set to environment variable: google_auth_url');",
+              "})();"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/docs/pkce",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "docs",
+            "pkce"
+          ]
+        },
+        "description": "Pre-request script generates PKCE values and stores them in environment. After running, copy the variable 'google_auth_url' and open it in your browser to sign in."
+      }
+    },
+    {
+      "name": "2 - Exchange code for Google tokens",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "code", "value": "{{auth_code}}", "type": "text" },
+            { "key": "client_id", "value": "{{GOOGLE_CLIENT_ID}}", "type": "text" },
+            { "key": "client_secret", "value": "{{GOOGLE_CLIENT_SECRET}}", "type": "text" },
+            { "key": "redirect_uri", "value": "{{GOOGLE_REDIRECT_URI}}", "type": "text" },
+            { "key": "grant_type", "value": "authorization_code", "type": "text" },
+            { "key": "code_verifier", "value": "{{code_verifier}}", "type": "text" }
+          ]
+        },
+        "url": {
+          "raw": "https://oauth2.googleapis.com/token",
+          "protocol": "https",
+          "host": [
+            "oauth2",
+            "googleapis",
+            "com"
+          ],
+          "path": [
+            "token"
+          ]
+        },
+        "description": "After you sign-in via the Google auth URL and receive a 'code' in the redirect, paste it into the environment variable 'auth_code' and run this request. It will exchange the code for tokens using the previously generated code_verifier."
+      }
+    },
+    {
+      "name": "3 - Call backend callback (use cookie captured from browser)",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Cookie", "value": "{{session_cookie}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/google/callback?code={{auth_code}}&state={{oauth_state}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api","v1","auth","google","callback"],
+          "query": [
+            { "key": "code", "value": "{{auth_code}}" },
+            { "key": "state", "value": "{{oauth_state}}" }
+          ]
+        },
+        "description": "This request simulates the Google redirect to your callback endpoint. You must copy the browser session cookie (e.g. connect.sid) into the environment variable 'session_cookie' before calling this request. If your server stores PKCE in session, the session cookie must match the one created when you visited /api/v1/auth/google."
+      }
+    },
+    {
+      "name": "4 - Debug: Show env vars",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "https://postman-echo.com/get?check=1",
+          "protocol": "https",
+          "host": ["postman-echo","com"],
+          "path": ["get"]
+        },
+        "description": "Use this to confirm environment variables are set. The console will show code_challenge, code_verifier, google_auth_url etc."
+      }
+    }
+  ],
+  "event": [],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:9000" },
+    { "key": "GOOGLE_CLIENT_ID", "value": "" },
+    { "key": "GOOGLE_CLIENT_SECRET", "value": "" },
+    { "key": "GOOGLE_REDIRECT_URI", "value": "http://localhost:9000/api/v1/auth/google/callback" },
+    { "key": "code_verifier", "value": "" },
+    { "key": "code_challenge", "value": "" },
+    { "key": "oauth_state", "value": "" },
+    { "key": "google_auth_url", "value": "" },
+    { "key": "auth_code", "value": "" },
+    { "key": "session_cookie", "value": "" }
+  ]
+}

@@ -2,8 +2,6 @@ import dotenv from 'dotenv';
 dotenv.config();
 import express from 'express';
 import cors from 'cors';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-
 import session from 'express-session';
 import RedisStore from 'connect-redis';
 import { connectDB, checkDBHealth, getDBInfo } from './config/db.js';
@@ -16,14 +14,13 @@ import { jobQueueService } from './services/jobQueueService.js';
 import coworkingBookingRoutes from './routes/coworkingBookingRoutes.js';
 import guestBookingRoutes from './routes/guestBookingRoutes.js';
 import spaceRoutes from './routes/spaceRoutes.js';
-import { generalApiRateLimiter } from './middlewares/rateLimiters';
-
+import { generalApiRateLimiter } from './middlewares/rateLimiters.js'; // Ensure .js extension
+import { User } from './models/userModel.js';
 import { v4 as uuidv4 } from 'uuid';
 import mongoose from 'mongoose';
 
 const app = express();
 // Trust proxy to ensure correct client IPs when behind proxies/load balancers
-// Set to 1 by default; adjust via TRUST_PROXY env if needed
 app.set('trust proxy', process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) : 1);
 
 // Request ID middleware for tracing
@@ -48,13 +45,9 @@ app.use(
 );
 app.use(helmet.hsts({ maxAge: 31536000, includeSubDomains: true, preload: true }));
 
-// CORS configuration
 app.use(cookieParser());
 
-// Session configuration with Redis store will be set up after Redis connects
-// This is done in the startServer function to ensure Redis is connected first
-
-// CORS configuration with environment variables
+// CORS configuration
 const allowedOrigins = process.env.ALLOWED_ORIGINS?.split(',') || [
   'http://localhost:3000',
   'http://localhost:5173',
@@ -74,25 +67,7 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 // Global rate limiting
 app.use(generalApiRateLimiter);
 
-// API routes
-app.use('/api/v1/auth', authRoutes);
-app.use('/api/v1/bookings', guestBookingRoutes);
-app.use('/api/v1/bookings', coworkingBookingRoutes);
-app.use('/api/v1/spaces', spaceRoutes);
-
-// Test DB connection route
-import { User } from './models/userModel.js';
-app.get('/api/v1/auth/test-db', async (_req, res) => {
-  try {
-    const user = await User.findOne({});
-    res.json({ success: true, user });
-  } catch (err) {
-    const errorMessage = (err as Error).message;
-    res.status(500).json({ success: false, error: errorMessage });
-  }
-});
-
-// Health check endpoint
+// Health check endpoint (Keep this global as it doesn't need auth/session)
 app.get('/', (_req: express.Request, res: express.Response) => {
   res.json({
     success: true,
@@ -126,50 +101,15 @@ app.get('/health', async (_req: express.Request, res: express.Response) => {
   res.status(httpStatus).json(healthStatus);
 });
 
-if (process.env.NODE_ENV === 'test') {
-  app.get('/__test/set-session', (req: express.Request, res: express.Response) => {
-    if (req.query.key && req.query.value) {
-      if (!req.session) {
-        (req as any).session = {};
-      }
-
-      const key = req.query.key as string;
-      const value = req.query.value as string;
-
-      // Set the session value
-      if (req.session) {
-        (req.session as any)[key] = value;
-      }
-
-      res.status(200).json({ success: true, message: 'Session set' });
-    } else {
-      res.status(400).json({ success: false, message: 'Missing key or value query parameters' });
-    }
-  });
-}
-
-app.use(notFoundHandler);
-
-app.use(errorHandler);
-
 // Log all Mongoose connection events for debugging
 mongoose.connection.on('connected', () => {
   console.log('Mongoose event: connected');
-});
-mongoose.connection.on('disconnected', () => {
-  console.log('Mongoose event: disconnected');
-});
-mongoose.connection.on('reconnected', () => {
-  console.log('Mongoose event: reconnected');
 });
 mongoose.connection.on('error', (err) => {
   console.error('Mongoose event: error', err);
 });
 
-export default app;
-
-// Start the server and connect to DB/Redis only if the file is run directly
-// ✅ FIXED: Connect to DB FIRST, then start server
+// START SERVER FUNCTION
 if (process.env.NODE_ENV !== 'test') {
   const PORT = process.env.PORT || 3000;
 
@@ -177,17 +117,17 @@ if (process.env.NODE_ENV !== 'test') {
     try {
       console.log('🚀 Starting Nithub Space Management Backend...');
 
-      // FIRST: Connect to database and WAIT for completion
+      // 1. Connect to Database
       console.log('🔄 Connecting to MongoDB...');
-      await connectDB();  // ✅ WAIT for this to complete
+      await connectDB();
       console.log('✅ MongoDB Connected Successfully');
 
-      // SECOND: Connect to Redis and WAIT for completion
+      // 2. Connect to Redis
       console.log('🔄 Connecting to Redis...');
-      await connectRedis();  // ✅ WAIT for this to complete
+      await connectRedis();
       console.log('✅ Redis Connected Successfully');
 
-      // THIRD: Set up session middleware with Redis store
+      // 3. Setup Session Middleware (MUST BE BEFORE ROUTES)
       const redisClient = getRedisClient();
       if (!redisClient) {
         throw new Error('Redis client not initialized after connection attempt');
@@ -201,17 +141,38 @@ if (process.env.NODE_ENV !== 'test') {
           }),
           secret: process.env.SESSION_SECRET || 'your-secret-key',
           resave: false,
-          saveUninitialized: false,
+          saveUninitialized: false, // Don't save empty sessions
           cookie: {
-            secure: process.env.NODE_ENV === 'production',
+            secure: process.env.NODE_ENV === 'production', // true in prod
             httpOnly: true,
             maxAge: 24 * 60 * 60 * 1000, // 24 hours
             sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
           },
-        }),
+        })
       );
 
-      // FOURTH: Start server ONLY after all middleware is configured
+      // 4. Mount API Routes (MUST BE AFTER SESSION)
+      app.use('/api/v1/auth', authRoutes);
+      app.use('/api/v1/bookings', guestBookingRoutes);
+      app.use('/api/v1/bookings', coworkingBookingRoutes);
+      app.use('/api/v1/spaces', spaceRoutes);
+
+      // Test DB connection route
+      app.get('/api/v1/auth/test-db', async (_req, res) => {
+        try {
+          const user = await User.findOne({});
+          res.json({ success: true, user });
+        } catch (err) {
+          const errorMessage = (err as Error).message;
+          res.status(500).json({ success: false, error: errorMessage });
+        }
+      });
+
+      // 5. Error Handling (Must be last)
+      app.use(notFoundHandler);
+      app.use(errorHandler);
+
+      // 6. Start Listening
       app.listen(PORT, () => {
         console.log(`🌟 Server running on port ${PORT}`);
         console.log(`📍 Environment: ${process.env.NODE_ENV || 'development'}`);
@@ -224,12 +185,10 @@ if (process.env.NODE_ENV !== 'test') {
     }
   };
 
-
-  // Start everything in the correct order
   startServer();
-
   
   // Initialize job queue for background tasks
   jobQueueService.initializeJobs();
-
 }
+
+export default app;

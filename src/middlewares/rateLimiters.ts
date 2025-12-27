@@ -5,7 +5,8 @@ import { Request } from 'express';
 import { IUser } from '../models/userModel';
 
 // Force memory store for all rate limiters during testing
-const isTestEnv = true;
+// const isTestEnv = true;
+const isTestEnv = process.env.NODE_ENV === "test"
 
 // Use centralized Redis client
 const getRedisClientForRateLimit = () => {

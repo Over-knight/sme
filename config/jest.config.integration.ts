@@ -8,6 +8,9 @@ const config: Config.InitialOptions = {
   },
   testMatch: ['**/tests/integration/**/*.test.ts'],
   moduleFileExtensions: ['ts', 'js', 'json'],
+  moduleNameMapper: {
+    '^(\\.{1,2}/.*)\\.js$': '$1',
+  },
   collectCoverage: true,
   collectCoverageFrom: [
     'src/**/*.ts',
